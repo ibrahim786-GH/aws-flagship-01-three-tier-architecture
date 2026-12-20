@@ -1,0 +1,1569 @@
+{
+  "AWSTemplateFormatVersion": "2010-09-09",
+  "Description": "Flagship 01 baseline HTTP /32 lab only. Manual TLS/WAF options documented separately. No live validation.",
+  "Parameters": {
+    "TesterCidr": {
+      "Type": "String",
+      "Description": "Your public IPv4 address followed by /32",
+      "AllowedPattern": "([0-9]{1,3}\\.){3}[0-9]{1,3}/32"
+    },
+    "AzA": {
+      "Type": "AWS::EC2::AvailabilityZone::Name"
+    },
+    "AzB": {
+      "Type": "AWS::EC2::AvailabilityZone::Name"
+    },
+    "AmiId": {
+      "Type": "AWS::SSM::Parameter::Value<AWS::EC2::Image::Id>",
+      "Default": "/aws/service/ami-amazon-linux-latest/al2023-ami-kernel-default-x86_64"
+    },
+    "DbClass": {
+      "Type": "String",
+      "Default": "db.t3.micro"
+    },
+    "DbEngineVersion": {
+      "Type": "String",
+      "Description": "Exact supported MySQL 8.x minor version, as in RDS console"
+    },
+    "InstanceType": {
+      "Type": "String",
+      "Default": "t3.micro",
+      "AllowedValues": [
+        "t3.micro",
+        "t3.small"
+      ]
+    }
+  },
+  "Rules": {
+    "DifferentAZs": {
+      "Assertions": [
+        {
+          "Assert": {
+            "Fn::Not": [
+              {
+                "Fn::Equals": [
+                  {
+                    "Ref": "AzA"
+                  },
+                  {
+                    "Ref": "AzB"
+                  }
+                ]
+              }
+            ]
+          },
+          "AssertDescription": "Choose two distinct availability zones."
+        }
+      ]
+    }
+  },
+  "Resources": {
+    "Vpc": {
+      "Type": "AWS::EC2::VPC",
+      "Properties": {
+        "CidrBlock": "10.20.0.0/16",
+        "EnableDnsSupport": true,
+        "EnableDnsHostnames": true,
+        "Tags": [
+          {
+            "Key": "Name",
+            "Value": {
+              "Fn::Sub": "${AWS::StackName}-vpc"
+            }
+          },
+          {
+            "Key": "Project",
+            "Value": "Flagship-01"
+          },
+          {
+            "Key": "Environment",
+            "Value": "Lab"
+          }
+        ]
+      }
+    },
+    "Igw": {
+      "Type": "AWS::EC2::InternetGateway",
+      "Properties": {
+        "Tags": [
+          {
+            "Key": "Name",
+            "Value": {
+              "Fn::Sub": "${AWS::StackName}-igw"
+            }
+          },
+          {
+            "Key": "Project",
+            "Value": "Flagship-01"
+          },
+          {
+            "Key": "Environment",
+            "Value": "Lab"
+          }
+        ]
+      }
+    },
+    "AttachIgw": {
+      "Type": "AWS::EC2::VPCGatewayAttachment",
+      "Properties": {
+        "VpcId": {
+          "Ref": "Vpc"
+        },
+        "InternetGatewayId": {
+          "Ref": "Igw"
+        }
+      }
+    },
+    "PublicA": {
+      "Type": "AWS::EC2::Subnet",
+      "Properties": {
+        "VpcId": {
+          "Ref": "Vpc"
+        },
+        "AvailabilityZone": {
+          "Ref": "AzA"
+        },
+        "CidrBlock": "10.20.0.0/24",
+        "MapPublicIpOnLaunch": false,
+        "Tags": [
+          {
+            "Key": "Name",
+            "Value": {
+              "Fn::Sub": "${AWS::StackName}-public-a"
+            }
+          },
+          {
+            "Key": "Project",
+            "Value": "Flagship-01"
+          },
+          {
+            "Key": "Environment",
+            "Value": "Lab"
+          }
+        ]
+      }
+    },
+    "PublicB": {
+      "Type": "AWS::EC2::Subnet",
+      "Properties": {
+        "VpcId": {
+          "Ref": "Vpc"
+        },
+        "AvailabilityZone": {
+          "Ref": "AzB"
+        },
+        "CidrBlock": "10.20.1.0/24",
+        "MapPublicIpOnLaunch": false,
+        "Tags": [
+          {
+            "Key": "Name",
+            "Value": {
+              "Fn::Sub": "${AWS::StackName}-public-b"
+            }
+          },
+          {
+            "Key": "Project",
+            "Value": "Flagship-01"
+          },
+          {
+            "Key": "Environment",
+            "Value": "Lab"
+          }
+        ]
+      }
+    },
+    "WebA": {
+      "Type": "AWS::EC2::Subnet",
+      "Properties": {
+        "VpcId": {
+          "Ref": "Vpc"
+        },
+        "AvailabilityZone": {
+          "Ref": "AzA"
+        },
+        "CidrBlock": "10.20.10.0/24",
+        "MapPublicIpOnLaunch": false,
+        "Tags": [
+          {
+            "Key": "Name",
+            "Value": {
+              "Fn::Sub": "${AWS::StackName}-web-a"
+            }
+          },
+          {
+            "Key": "Project",
+            "Value": "Flagship-01"
+          },
+          {
+            "Key": "Environment",
+            "Value": "Lab"
+          }
+        ]
+      }
+    },
+    "WebB": {
+      "Type": "AWS::EC2::Subnet",
+      "Properties": {
+        "VpcId": {
+          "Ref": "Vpc"
+        },
+        "AvailabilityZone": {
+          "Ref": "AzB"
+        },
+        "CidrBlock": "10.20.11.0/24",
+        "MapPublicIpOnLaunch": false,
+        "Tags": [
+          {
+            "Key": "Name",
+            "Value": {
+              "Fn::Sub": "${AWS::StackName}-web-b"
+            }
+          },
+          {
+            "Key": "Project",
+            "Value": "Flagship-01"
+          },
+          {
+            "Key": "Environment",
+            "Value": "Lab"
+          }
+        ]
+      }
+    },
+    "AppA": {
+      "Type": "AWS::EC2::Subnet",
+      "Properties": {
+        "VpcId": {
+          "Ref": "Vpc"
+        },
+        "AvailabilityZone": {
+          "Ref": "AzA"
+        },
+        "CidrBlock": "10.20.20.0/24",
+        "MapPublicIpOnLaunch": false,
+        "Tags": [
+          {
+            "Key": "Name",
+            "Value": {
+              "Fn::Sub": "${AWS::StackName}-app-a"
+            }
+          },
+          {
+            "Key": "Project",
+            "Value": "Flagship-01"
+          },
+          {
+            "Key": "Environment",
+            "Value": "Lab"
+          }
+        ]
+      }
+    },
+    "AppB": {
+      "Type": "AWS::EC2::Subnet",
+      "Properties": {
+        "VpcId": {
+          "Ref": "Vpc"
+        },
+        "AvailabilityZone": {
+          "Ref": "AzB"
+        },
+        "CidrBlock": "10.20.21.0/24",
+        "MapPublicIpOnLaunch": false,
+        "Tags": [
+          {
+            "Key": "Name",
+            "Value": {
+              "Fn::Sub": "${AWS::StackName}-app-b"
+            }
+          },
+          {
+            "Key": "Project",
+            "Value": "Flagship-01"
+          },
+          {
+            "Key": "Environment",
+            "Value": "Lab"
+          }
+        ]
+      }
+    },
+    "DbA": {
+      "Type": "AWS::EC2::Subnet",
+      "Properties": {
+        "VpcId": {
+          "Ref": "Vpc"
+        },
+        "AvailabilityZone": {
+          "Ref": "AzA"
+        },
+        "CidrBlock": "10.20.30.0/24",
+        "MapPublicIpOnLaunch": false,
+        "Tags": [
+          {
+            "Key": "Name",
+            "Value": {
+              "Fn::Sub": "${AWS::StackName}-db-a"
+            }
+          },
+          {
+            "Key": "Project",
+            "Value": "Flagship-01"
+          },
+          {
+            "Key": "Environment",
+            "Value": "Lab"
+          }
+        ]
+      }
+    },
+    "DbB": {
+      "Type": "AWS::EC2::Subnet",
+      "Properties": {
+        "VpcId": {
+          "Ref": "Vpc"
+        },
+        "AvailabilityZone": {
+          "Ref": "AzB"
+        },
+        "CidrBlock": "10.20.31.0/24",
+        "MapPublicIpOnLaunch": false,
+        "Tags": [
+          {
+            "Key": "Name",
+            "Value": {
+              "Fn::Sub": "${AWS::StackName}-db-b"
+            }
+          },
+          {
+            "Key": "Project",
+            "Value": "Flagship-01"
+          },
+          {
+            "Key": "Environment",
+            "Value": "Lab"
+          }
+        ]
+      }
+    },
+    "PublicRt": {
+      "Type": "AWS::EC2::RouteTable",
+      "Properties": {
+        "VpcId": {
+          "Ref": "Vpc"
+        },
+        "Tags": [
+          {
+            "Key": "Name",
+            "Value": {
+              "Fn::Sub": "${AWS::StackName}-public-rt"
+            }
+          },
+          {
+            "Key": "Project",
+            "Value": "Flagship-01"
+          },
+          {
+            "Key": "Environment",
+            "Value": "Lab"
+          }
+        ]
+      }
+    },
+    "PrivateRt": {
+      "Type": "AWS::EC2::RouteTable",
+      "Properties": {
+        "VpcId": {
+          "Ref": "Vpc"
+        },
+        "Tags": [
+          {
+            "Key": "Name",
+            "Value": {
+              "Fn::Sub": "${AWS::StackName}-private-rt"
+            }
+          },
+          {
+            "Key": "Project",
+            "Value": "Flagship-01"
+          },
+          {
+            "Key": "Environment",
+            "Value": "Lab"
+          }
+        ]
+      }
+    },
+    "DbRt": {
+      "Type": "AWS::EC2::RouteTable",
+      "Properties": {
+        "VpcId": {
+          "Ref": "Vpc"
+        },
+        "Tags": [
+          {
+            "Key": "Name",
+            "Value": {
+              "Fn::Sub": "${AWS::StackName}-db-rt"
+            }
+          },
+          {
+            "Key": "Project",
+            "Value": "Flagship-01"
+          },
+          {
+            "Key": "Environment",
+            "Value": "Lab"
+          }
+        ]
+      }
+    },
+    "PublicAAssociation": {
+      "Type": "AWS::EC2::SubnetRouteTableAssociation",
+      "Properties": {
+        "SubnetId": {
+          "Ref": "PublicA"
+        },
+        "RouteTableId": {
+          "Ref": "PublicRt"
+        }
+      }
+    },
+    "PublicBAssociation": {
+      "Type": "AWS::EC2::SubnetRouteTableAssociation",
+      "Properties": {
+        "SubnetId": {
+          "Ref": "PublicB"
+        },
+        "RouteTableId": {
+          "Ref": "PublicRt"
+        }
+      }
+    },
+    "WebAAssociation": {
+      "Type": "AWS::EC2::SubnetRouteTableAssociation",
+      "Properties": {
+        "SubnetId": {
+          "Ref": "WebA"
+        },
+        "RouteTableId": {
+          "Ref": "PrivateRt"
+        }
+      }
+    },
+    "WebBAssociation": {
+      "Type": "AWS::EC2::SubnetRouteTableAssociation",
+      "Properties": {
+        "SubnetId": {
+          "Ref": "WebB"
+        },
+        "RouteTableId": {
+          "Ref": "PrivateRt"
+        }
+      }
+    },
+    "AppAAssociation": {
+      "Type": "AWS::EC2::SubnetRouteTableAssociation",
+      "Properties": {
+        "SubnetId": {
+          "Ref": "AppA"
+        },
+        "RouteTableId": {
+          "Ref": "PrivateRt"
+        }
+      }
+    },
+    "AppBAssociation": {
+      "Type": "AWS::EC2::SubnetRouteTableAssociation",
+      "Properties": {
+        "SubnetId": {
+          "Ref": "AppB"
+        },
+        "RouteTableId": {
+          "Ref": "PrivateRt"
+        }
+      }
+    },
+    "DbAAssociation": {
+      "Type": "AWS::EC2::SubnetRouteTableAssociation",
+      "Properties": {
+        "SubnetId": {
+          "Ref": "DbA"
+        },
+        "RouteTableId": {
+          "Ref": "DbRt"
+        }
+      }
+    },
+    "DbBAssociation": {
+      "Type": "AWS::EC2::SubnetRouteTableAssociation",
+      "Properties": {
+        "SubnetId": {
+          "Ref": "DbB"
+        },
+        "RouteTableId": {
+          "Ref": "DbRt"
+        }
+      }
+    },
+    "PublicRoute": {
+      "Type": "AWS::EC2::Route",
+      "DependsOn": "AttachIgw",
+      "Properties": {
+        "RouteTableId": {
+          "Ref": "PublicRt"
+        },
+        "DestinationCidrBlock": "0.0.0.0/0",
+        "GatewayId": {
+          "Ref": "Igw"
+        }
+      }
+    },
+    "NatEip": {
+      "Type": "AWS::EC2::EIP",
+      "DependsOn": "AttachIgw",
+      "Properties": {
+        "Domain": "vpc",
+        "Tags": [
+          {
+            "Key": "Name",
+            "Value": {
+              "Fn::Sub": "${AWS::StackName}-nat-eip"
+            }
+          },
+          {
+            "Key": "Project",
+            "Value": "Flagship-01"
+          },
+          {
+            "Key": "Environment",
+            "Value": "Lab"
+          }
+        ]
+      }
+    },
+    "Nat": {
+      "Type": "AWS::EC2::NatGateway",
+      "DependsOn": [
+        "PublicRoute",
+        "PublicAAssociation"
+      ],
+      "Properties": {
+        "AllocationId": {
+          "Fn::GetAtt": [
+            "NatEip",
+            "AllocationId"
+          ]
+        },
+        "SubnetId": {
+          "Ref": "PublicA"
+        },
+        "ConnectivityType": "public",
+        "Tags": [
+          {
+            "Key": "Name",
+            "Value": {
+              "Fn::Sub": "${AWS::StackName}-nat-a"
+            }
+          },
+          {
+            "Key": "Project",
+            "Value": "Flagship-01"
+          },
+          {
+            "Key": "Environment",
+            "Value": "Lab"
+          }
+        ]
+      }
+    },
+    "PrivateRoute": {
+      "Type": "AWS::EC2::Route",
+      "Properties": {
+        "RouteTableId": {
+          "Ref": "PrivateRt"
+        },
+        "DestinationCidrBlock": "0.0.0.0/0",
+        "NatGatewayId": {
+          "Ref": "Nat"
+        }
+      }
+    },
+    "PublicAlbSg": {
+      "Type": "AWS::EC2::SecurityGroup",
+      "Properties": {
+        "GroupDescription": "PublicAlb lab ingress",
+        "VpcId": {
+          "Ref": "Vpc"
+        },
+        "SecurityGroupIngress": [
+          {
+            "IpProtocol": "tcp",
+            "FromPort": 80,
+            "ToPort": 80,
+            "CidrIp": {
+              "Ref": "TesterCidr"
+            }
+          }
+        ],
+        "Tags": [
+          {
+            "Key": "Name",
+            "Value": {
+              "Fn::Sub": "${AWS::StackName}-publicalb-sg"
+            }
+          },
+          {
+            "Key": "Project",
+            "Value": "Flagship-01"
+          },
+          {
+            "Key": "Environment",
+            "Value": "Lab"
+          }
+        ]
+      }
+    },
+    "WebSg": {
+      "Type": "AWS::EC2::SecurityGroup",
+      "Properties": {
+        "GroupDescription": "Web lab ingress",
+        "VpcId": {
+          "Ref": "Vpc"
+        },
+        "SecurityGroupIngress": [
+          {
+            "IpProtocol": "tcp",
+            "FromPort": 80,
+            "ToPort": 80,
+            "SourceSecurityGroupId": {
+              "Ref": "PublicAlbSg"
+            }
+          }
+        ],
+        "Tags": [
+          {
+            "Key": "Name",
+            "Value": {
+              "Fn::Sub": "${AWS::StackName}-web-sg"
+            }
+          },
+          {
+            "Key": "Project",
+            "Value": "Flagship-01"
+          },
+          {
+            "Key": "Environment",
+            "Value": "Lab"
+          }
+        ]
+      }
+    },
+    "InternalAlbSg": {
+      "Type": "AWS::EC2::SecurityGroup",
+      "Properties": {
+        "GroupDescription": "InternalAlb lab ingress",
+        "VpcId": {
+          "Ref": "Vpc"
+        },
+        "SecurityGroupIngress": [
+          {
+            "IpProtocol": "tcp",
+            "FromPort": 80,
+            "ToPort": 80,
+            "SourceSecurityGroupId": {
+              "Ref": "WebSg"
+            }
+          }
+        ],
+        "Tags": [
+          {
+            "Key": "Name",
+            "Value": {
+              "Fn::Sub": "${AWS::StackName}-internalalb-sg"
+            }
+          },
+          {
+            "Key": "Project",
+            "Value": "Flagship-01"
+          },
+          {
+            "Key": "Environment",
+            "Value": "Lab"
+          }
+        ]
+      }
+    },
+    "AppSg": {
+      "Type": "AWS::EC2::SecurityGroup",
+      "Properties": {
+        "GroupDescription": "App lab ingress",
+        "VpcId": {
+          "Ref": "Vpc"
+        },
+        "SecurityGroupIngress": [
+          {
+            "IpProtocol": "tcp",
+            "FromPort": 8080,
+            "ToPort": 8080,
+            "SourceSecurityGroupId": {
+              "Ref": "InternalAlbSg"
+            }
+          }
+        ],
+        "Tags": [
+          {
+            "Key": "Name",
+            "Value": {
+              "Fn::Sub": "${AWS::StackName}-app-sg"
+            }
+          },
+          {
+            "Key": "Project",
+            "Value": "Flagship-01"
+          },
+          {
+            "Key": "Environment",
+            "Value": "Lab"
+          }
+        ]
+      }
+    },
+    "DbSg": {
+      "Type": "AWS::EC2::SecurityGroup",
+      "Properties": {
+        "GroupDescription": "Db lab ingress",
+        "VpcId": {
+          "Ref": "Vpc"
+        },
+        "SecurityGroupIngress": [
+          {
+            "IpProtocol": "tcp",
+            "FromPort": 3306,
+            "ToPort": 3306,
+            "SourceSecurityGroupId": {
+              "Ref": "AppSg"
+            }
+          }
+        ],
+        "Tags": [
+          {
+            "Key": "Name",
+            "Value": {
+              "Fn::Sub": "${AWS::StackName}-db-sg"
+            }
+          },
+          {
+            "Key": "Project",
+            "Value": "Flagship-01"
+          },
+          {
+            "Key": "Environment",
+            "Value": "Lab"
+          }
+        ]
+      }
+    },
+    "DbSubnets": {
+      "Type": "AWS::RDS::DBSubnetGroup",
+      "Properties": {
+        "DBSubnetGroupDescription": "Isolated lab subnets",
+        "SubnetIds": [
+          {
+            "Ref": "DbA"
+          },
+          {
+            "Ref": "DbB"
+          }
+        ],
+        "Tags": [
+          {
+            "Key": "Name",
+            "Value": {
+              "Fn::Sub": "${AWS::StackName}-db-subnets"
+            }
+          },
+          {
+            "Key": "Project",
+            "Value": "Flagship-01"
+          },
+          {
+            "Key": "Environment",
+            "Value": "Lab"
+          }
+        ]
+      }
+    },
+    "Db": {
+      "Type": "AWS::RDS::DBInstance",
+      "DeletionPolicy": "Delete",
+      "UpdateReplacePolicy": "Delete",
+      "Properties": {
+        "Engine": "mysql",
+        "EngineVersion": {
+          "Ref": "DbEngineVersion"
+        },
+        "DBInstanceClass": {
+          "Ref": "DbClass"
+        },
+        "DBName": "portfolio",
+        "MasterUsername": "admin",
+        "ManageMasterUserPassword": true,
+        "AllocatedStorage": "20",
+        "StorageType": "gp3",
+        "StorageEncrypted": true,
+        "MultiAZ": true,
+        "PubliclyAccessible": false,
+        "DBSubnetGroupName": {
+          "Ref": "DbSubnets"
+        },
+        "VPCSecurityGroups": [
+          {
+            "Ref": "DbSg"
+          }
+        ],
+        "BackupRetentionPeriod": 1,
+        "DeleteAutomatedBackups": true,
+        "DeletionProtection": false,
+        "AutoMinorVersionUpgrade": true,
+        "Tags": [
+          {
+            "Key": "Name",
+            "Value": {
+              "Fn::Sub": "${AWS::StackName}-mysql"
+            }
+          },
+          {
+            "Key": "Project",
+            "Value": "Flagship-01"
+          },
+          {
+            "Key": "Environment",
+            "Value": "Lab"
+          }
+        ]
+      }
+    },
+    "AppRole": {
+      "Type": "AWS::IAM::Role",
+      "Properties": {
+        "AssumeRolePolicyDocument": {
+          "Version": "2012-10-17",
+          "Statement": [
+            {
+              "Effect": "Allow",
+              "Principal": {
+                "Service": "ec2.amazonaws.com"
+              },
+              "Action": "sts:AssumeRole"
+            }
+          ]
+        },
+        "ManagedPolicyArns": [
+          {
+            "Fn::Sub": "arn:${AWS::Partition}:iam::aws:policy/AmazonSSMManagedInstanceCore"
+          }
+        ],
+        "Tags": [
+          {
+            "Key": "Name",
+            "Value": {
+              "Fn::Sub": "${AWS::StackName}-app-role"
+            }
+          },
+          {
+            "Key": "Project",
+            "Value": "Flagship-01"
+          },
+          {
+            "Key": "Environment",
+            "Value": "Lab"
+          }
+        ],
+        "Policies": [
+          {
+            "PolicyName": "ReadDbSecret",
+            "PolicyDocument": {
+              "Version": "2012-10-17",
+              "Statement": [
+                {
+                  "Effect": "Allow",
+                  "Action": "secretsmanager:GetSecretValue",
+                  "Resource": {
+                    "Fn::GetAtt": [
+                      "Db",
+                      "MasterUserSecret.SecretArn"
+                    ]
+                  }
+                }
+              ]
+            }
+          }
+        ]
+      }
+    },
+    "AppProfile": {
+      "Type": "AWS::IAM::InstanceProfile",
+      "Properties": {
+        "Roles": [
+          {
+            "Ref": "AppRole"
+          }
+        ]
+      }
+    },
+    "WebRole": {
+      "Type": "AWS::IAM::Role",
+      "Properties": {
+        "AssumeRolePolicyDocument": {
+          "Version": "2012-10-17",
+          "Statement": [
+            {
+              "Effect": "Allow",
+              "Principal": {
+                "Service": "ec2.amazonaws.com"
+              },
+              "Action": "sts:AssumeRole"
+            }
+          ]
+        },
+        "ManagedPolicyArns": [
+          {
+            "Fn::Sub": "arn:${AWS::Partition}:iam::aws:policy/AmazonSSMManagedInstanceCore"
+          }
+        ],
+        "Tags": [
+          {
+            "Key": "Name",
+            "Value": {
+              "Fn::Sub": "${AWS::StackName}-web-role"
+            }
+          },
+          {
+            "Key": "Project",
+            "Value": "Flagship-01"
+          },
+          {
+            "Key": "Environment",
+            "Value": "Lab"
+          }
+        ]
+      }
+    },
+    "WebProfile": {
+      "Type": "AWS::IAM::InstanceProfile",
+      "Properties": {
+        "Roles": [
+          {
+            "Ref": "WebRole"
+          }
+        ]
+      }
+    },
+    "AppTg": {
+      "Type": "AWS::ElasticLoadBalancingV2::TargetGroup",
+      "Properties": {
+        "VpcId": {
+          "Ref": "Vpc"
+        },
+        "Protocol": "HTTP",
+        "Port": 8080,
+        "TargetType": "instance",
+        "HealthCheckPath": "/health",
+        "HealthCheckProtocol": "HTTP",
+        "Matcher": {
+          "HttpCode": "200"
+        },
+        "TargetGroupAttributes": [
+          {
+            "Key": "deregistration_delay.timeout_seconds",
+            "Value": "30"
+          }
+        ],
+        "Tags": [
+          {
+            "Key": "Name",
+            "Value": {
+              "Fn::Sub": "${AWS::StackName}-app-tg"
+            }
+          },
+          {
+            "Key": "Project",
+            "Value": "Flagship-01"
+          },
+          {
+            "Key": "Environment",
+            "Value": "Lab"
+          }
+        ]
+      }
+    },
+    "InternalAlb": {
+      "Type": "AWS::ElasticLoadBalancingV2::LoadBalancer",
+      "DependsOn": [
+        "AppAAssociation",
+        "AppBAssociation"
+      ],
+      "Properties": {
+        "Type": "application",
+        "Scheme": "internal",
+        "IpAddressType": "ipv4",
+        "Subnets": [
+          {
+            "Ref": "AppA"
+          },
+          {
+            "Ref": "AppB"
+          }
+        ],
+        "SecurityGroups": [
+          {
+            "Ref": "InternalAlbSg"
+          }
+        ],
+        "Tags": [
+          {
+            "Key": "Name",
+            "Value": {
+              "Fn::Sub": "${AWS::StackName}-internalalb"
+            }
+          },
+          {
+            "Key": "Project",
+            "Value": "Flagship-01"
+          },
+          {
+            "Key": "Environment",
+            "Value": "Lab"
+          }
+        ]
+      }
+    },
+    "AppListener": {
+      "Type": "AWS::ElasticLoadBalancingV2::Listener",
+      "Properties": {
+        "LoadBalancerArn": {
+          "Ref": "InternalAlb"
+        },
+        "Protocol": "HTTP",
+        "Port": 80,
+        "DefaultActions": [
+          {
+            "Type": "forward",
+            "TargetGroupArn": {
+              "Ref": "AppTg"
+            }
+          }
+        ]
+      }
+    },
+    "AppLt": {
+      "Type": "AWS::EC2::LaunchTemplate",
+      "Properties": {
+        "LaunchTemplateData": {
+          "ImageId": {
+            "Ref": "AmiId"
+          },
+          "InstanceType": {
+            "Ref": "InstanceType"
+          },
+          "IamInstanceProfile": {
+            "Arn": {
+              "Fn::GetAtt": [
+                "AppProfile",
+                "Arn"
+              ]
+            }
+          },
+          "MetadataOptions": {
+            "HttpTokens": "required",
+            "HttpEndpoint": "enabled"
+          },
+          "CreditSpecification": {
+            "CpuCredits": "standard"
+          },
+          "NetworkInterfaces": [
+            {
+              "DeviceIndex": 0,
+              "AssociatePublicIpAddress": false,
+              "Groups": [
+                {
+                  "Ref": "AppSg"
+                }
+              ],
+              "DeleteOnTermination": true
+            }
+          ],
+          "BlockDeviceMappings": [
+            {
+              "DeviceName": "/dev/xvda",
+              "Ebs": {
+                "VolumeSize": 8,
+                "VolumeType": "gp3",
+                "Encrypted": true,
+                "DeleteOnTermination": true
+              }
+            }
+          ],
+          "TagSpecifications": [
+            {
+              "ResourceType": "instance",
+              "Tags": [
+                {
+                  "Key": "Name",
+                  "Value": {
+                    "Fn::Sub": "${AWS::StackName}-app"
+                  }
+                },
+                {
+                  "Key": "Project",
+                  "Value": "Flagship-01"
+                },
+                {
+                  "Key": "Environment",
+                  "Value": "Lab"
+                }
+              ]
+            },
+            {
+              "ResourceType": "volume",
+              "Tags": [
+                {
+                  "Key": "Name",
+                  "Value": {
+                    "Fn::Sub": "${AWS::StackName}-app-root"
+                  }
+                },
+                {
+                  "Key": "Project",
+                  "Value": "Flagship-01"
+                },
+                {
+                  "Key": "Environment",
+                  "Value": "Lab"
+                }
+              ]
+            }
+          ],
+          "UserData": {
+            "Fn::Base64": {
+              "Fn::Join": [
+                "",
+                [
+                  "#!/bin/bash\nset -euo pipefail\nDB_HOST='",
+                  {
+                    "Fn::GetAtt": [
+                      "Db",
+                      "Endpoint.Address"
+                    ]
+                  },
+                  "'\nSECRET_ARN='",
+                  {
+                    "Fn::GetAtt": [
+                      "Db",
+                      "MasterUserSecret.SecretArn"
+                    ]
+                  },
+                  "'\nAWS_REGION='us-east-1'\ndnf install -y python3-pip\nid p1app >/dev/null 2>&1 || useradd -r -M -s /sbin/nologin p1app\nmkdir -p /opt/p1app\npython3 -m venv /opt/p1app/venv\n/opt/p1app/venv/bin/pip install 'boto3>=1.34,<2' 'PyMySQL[rsa]>=1.1,<2'\ncurl -fsS --retry 4 https://truststore.pki.rds.amazonaws.com/global/global-bundle.pem \\\n  -o /opt/p1app/rds-ca.pem\ncat >/opt/p1app/app.py <<'PY'\nimport json, os, socket, time, threading\nfrom http.server import BaseHTTPRequestHandler, ThreadingHTTPServer\nimport boto3, pymysql\nsm = boto3.client('secretsmanager', region_name=os.environ['AWS_REGION'])\nlock = threading.Lock()\ncache = [0, None]\ndef credentials():\n    with lock:\n        if time.monotonic() >= cache[0] or cache[1] is None:\n            value = sm.get_secret_value(SecretId=os.environ['SECRET_ARN'])\n            cache[:] = [time.monotonic()+60, json.loads(value['SecretString'])]\n        return cache[1]\nclass Handler(BaseHTTPRequestHandler):\n    def do_GET(self):\n        if self.path == '/health':\n            return self.reply(200, {'status': 'healthy'})\n        if self.path != '/':\n            return self.reply(404, {'status': 'not found'})\n        try:\n            s = credentials()\n            conn = pymysql.connect(host=os.environ['DB_HOST'], port=3306,\n                user=s['username'], password=s['password'], database='portfolio',\n                connect_timeout=5, read_timeout=5, write_timeout=5,\n                ssl_ca='/opt/p1app/rds-ca.pem', ssl_verify_cert=True,\n                ssl_verify_identity=True)\n            with conn:\n                with conn.cursor() as cur:\n                    cur.execute('SELECT 1')\n                    ok = cur.fetchone()[0] == 1\n                    cur.execute(\"SHOW SESSION STATUS LIKE 'Ssl_cipher'\")\n                    cipher = cur.fetchone()[1]\n            return self.reply(200 if ok and cipher else 503, {\n                'project': 'AWS three-tier portfolio lab',\n                'app_node': socket.gethostname(),\n                'database': 'connected' if ok else 'failed',\n                'database_tls': bool(cipher)})\n        except Exception as exc:\n            print('DB check failed:', type(exc).__name__, flush=True)\n            return self.reply(503, {'database': 'unavailable'})\n    def reply(self, code, payload):\n        data = json.dumps(payload, indent=2).encode()\n        self.send_response(code)\n        self.send_header('Content-Type', 'application/json')\n        self.send_header('Cache-Control', 'no-store')\n        self.send_header('Content-Length', str(len(data)))\n        self.end_headers()\n        self.wfile.write(data)\nThreadingHTTPServer(('0.0.0.0', 8080), Handler).serve_forever()\nPY\ncat >/etc/systemd/system/p1app.service <<UNIT\n[Unit]\nDescription=Portfolio demo application\nAfter=network-online.target\nWants=network-online.target\n[Service]\nUser=p1app\nEnvironment=DB_HOST=${DB_HOST}\nEnvironment=SECRET_ARN=${SECRET_ARN}\nEnvironment=AWS_REGION=${AWS_REGION}\nExecStart=/opt/p1app/venv/bin/python /opt/p1app/app.py\nRestart=on-failure\nRestartSec=3\nNoNewPrivileges=true\n[Install]\nWantedBy=multi-user.target\nUNIT\nsystemctl daemon-reload\nsystemctl enable --now p1app\n"
+                ]
+              ]
+            }
+          }
+        }
+      }
+    },
+    "AppAsg": {
+      "Type": "AWS::AutoScaling::AutoScalingGroup",
+      "DependsOn": [
+        "AppListener",
+        "PrivateRoute",
+        "AppAAssociation",
+        "AppBAssociation"
+      ],
+      "Properties": {
+        "VPCZoneIdentifier": [
+          {
+            "Ref": "AppA"
+          },
+          {
+            "Ref": "AppB"
+          }
+        ],
+        "LaunchTemplate": {
+          "LaunchTemplateId": {
+            "Ref": "AppLt"
+          },
+          "Version": {
+            "Fn::GetAtt": [
+              "AppLt",
+              "LatestVersionNumber"
+            ]
+          }
+        },
+        "MinSize": "2",
+        "MaxSize": "2",
+        "DesiredCapacity": "2",
+        "HealthCheckType": "ELB",
+        "HealthCheckGracePeriod": 600,
+        "DefaultInstanceWarmup": 180,
+        "TargetGroupARNs": [
+          {
+            "Ref": "AppTg"
+          }
+        ],
+        "MetricsCollection": [
+          {
+            "Granularity": "1Minute"
+          }
+        ],
+        "Tags": [
+          {
+            "Key": "Name",
+            "Value": {
+              "Fn::Sub": "${AWS::StackName}-app-asg"
+            },
+            "PropagateAtLaunch": true
+          },
+          {
+            "Key": "Project",
+            "Value": "Flagship-01",
+            "PropagateAtLaunch": true
+          },
+          {
+            "Key": "Environment",
+            "Value": "Lab",
+            "PropagateAtLaunch": true
+          }
+        ]
+      }
+    },
+    "WebTg": {
+      "Type": "AWS::ElasticLoadBalancingV2::TargetGroup",
+      "Properties": {
+        "VpcId": {
+          "Ref": "Vpc"
+        },
+        "Protocol": "HTTP",
+        "Port": 80,
+        "TargetType": "instance",
+        "HealthCheckPath": "/health",
+        "HealthCheckProtocol": "HTTP",
+        "Matcher": {
+          "HttpCode": "200"
+        },
+        "TargetGroupAttributes": [
+          {
+            "Key": "deregistration_delay.timeout_seconds",
+            "Value": "30"
+          }
+        ],
+        "Tags": [
+          {
+            "Key": "Name",
+            "Value": {
+              "Fn::Sub": "${AWS::StackName}-web-tg"
+            }
+          },
+          {
+            "Key": "Project",
+            "Value": "Flagship-01"
+          },
+          {
+            "Key": "Environment",
+            "Value": "Lab"
+          }
+        ]
+      }
+    },
+    "PublicAlb": {
+      "Type": "AWS::ElasticLoadBalancingV2::LoadBalancer",
+      "DependsOn": [
+        "PublicRoute",
+        "PublicAAssociation",
+        "PublicBAssociation"
+      ],
+      "Properties": {
+        "Type": "application",
+        "Scheme": "internet-facing",
+        "IpAddressType": "ipv4",
+        "Subnets": [
+          {
+            "Ref": "PublicA"
+          },
+          {
+            "Ref": "PublicB"
+          }
+        ],
+        "SecurityGroups": [
+          {
+            "Ref": "PublicAlbSg"
+          }
+        ],
+        "Tags": [
+          {
+            "Key": "Name",
+            "Value": {
+              "Fn::Sub": "${AWS::StackName}-publicalb"
+            }
+          },
+          {
+            "Key": "Project",
+            "Value": "Flagship-01"
+          },
+          {
+            "Key": "Environment",
+            "Value": "Lab"
+          }
+        ]
+      }
+    },
+    "WebListener": {
+      "Type": "AWS::ElasticLoadBalancingV2::Listener",
+      "Properties": {
+        "LoadBalancerArn": {
+          "Ref": "PublicAlb"
+        },
+        "Protocol": "HTTP",
+        "Port": 80,
+        "DefaultActions": [
+          {
+            "Type": "forward",
+            "TargetGroupArn": {
+              "Ref": "WebTg"
+            }
+          }
+        ]
+      }
+    },
+    "WebLt": {
+      "Type": "AWS::EC2::LaunchTemplate",
+      "Properties": {
+        "LaunchTemplateData": {
+          "ImageId": {
+            "Ref": "AmiId"
+          },
+          "InstanceType": {
+            "Ref": "InstanceType"
+          },
+          "IamInstanceProfile": {
+            "Arn": {
+              "Fn::GetAtt": [
+                "WebProfile",
+                "Arn"
+              ]
+            }
+          },
+          "MetadataOptions": {
+            "HttpTokens": "required",
+            "HttpEndpoint": "enabled"
+          },
+          "CreditSpecification": {
+            "CpuCredits": "standard"
+          },
+          "NetworkInterfaces": [
+            {
+              "DeviceIndex": 0,
+              "AssociatePublicIpAddress": false,
+              "Groups": [
+                {
+                  "Ref": "WebSg"
+                }
+              ],
+              "DeleteOnTermination": true
+            }
+          ],
+          "BlockDeviceMappings": [
+            {
+              "DeviceName": "/dev/xvda",
+              "Ebs": {
+                "VolumeSize": 8,
+                "VolumeType": "gp3",
+                "Encrypted": true,
+                "DeleteOnTermination": true
+              }
+            }
+          ],
+          "TagSpecifications": [
+            {
+              "ResourceType": "instance",
+              "Tags": [
+                {
+                  "Key": "Name",
+                  "Value": {
+                    "Fn::Sub": "${AWS::StackName}-web"
+                  }
+                },
+                {
+                  "Key": "Project",
+                  "Value": "Flagship-01"
+                },
+                {
+                  "Key": "Environment",
+                  "Value": "Lab"
+                }
+              ]
+            },
+            {
+              "ResourceType": "volume",
+              "Tags": [
+                {
+                  "Key": "Name",
+                  "Value": {
+                    "Fn::Sub": "${AWS::StackName}-web-root"
+                  }
+                },
+                {
+                  "Key": "Project",
+                  "Value": "Flagship-01"
+                },
+                {
+                  "Key": "Environment",
+                  "Value": "Lab"
+                }
+              ]
+            }
+          ],
+          "UserData": {
+            "Fn::Base64": {
+              "Fn::Join": [
+                "",
+                [
+                  "#!/bin/bash\nset -euo pipefail\nAPP_ALB='",
+                  {
+                    "Fn::GetAtt": [
+                      "InternalAlb",
+                      "DNSName"
+                    ]
+                  },
+                  "'\ndnf install -y nginx\ncat >/etc/nginx/nginx.conf <<'NGINX'\nuser nginx;\nworker_processes auto;\nerror_log /var/log/nginx/error.log;\npid /run/nginx.pid;\nevents { worker_connections 1024; }\nhttp {\n    access_log /var/log/nginx/access.log;\n    resolver 169.254.169.253 valid=30s ipv6=off;\n    server {\n        listen 80 default_server;\n        location = /health { return 200 'web healthy'; }\n        location / {\n            set $backend INTERNAL_ALB_PLACEHOLDER;\n            proxy_pass http://$backend;\n            proxy_connect_timeout 5s;\n            proxy_read_timeout 25s;\n            add_header X-Web-Node $hostname always;\n            proxy_set_header Host $host;\n        }\n    }\n}\nNGINX\nsed -i \"s/INTERNAL_ALB_PLACEHOLDER/${APP_ALB}/g\" /etc/nginx/nginx.conf\nnginx -t\nsystemctl enable --now nginx\n"
+                ]
+              ]
+            }
+          }
+        }
+      }
+    },
+    "WebAsg": {
+      "Type": "AWS::AutoScaling::AutoScalingGroup",
+      "DependsOn": [
+        "WebListener",
+        "PrivateRoute",
+        "WebAAssociation",
+        "WebBAssociation"
+      ],
+      "Properties": {
+        "VPCZoneIdentifier": [
+          {
+            "Ref": "WebA"
+          },
+          {
+            "Ref": "WebB"
+          }
+        ],
+        "LaunchTemplate": {
+          "LaunchTemplateId": {
+            "Ref": "WebLt"
+          },
+          "Version": {
+            "Fn::GetAtt": [
+              "WebLt",
+              "LatestVersionNumber"
+            ]
+          }
+        },
+        "MinSize": "2",
+        "MaxSize": "3",
+        "DesiredCapacity": "2",
+        "HealthCheckType": "ELB",
+        "HealthCheckGracePeriod": 600,
+        "DefaultInstanceWarmup": 180,
+        "TargetGroupARNs": [
+          {
+            "Ref": "WebTg"
+          }
+        ],
+        "MetricsCollection": [
+          {
+            "Granularity": "1Minute"
+          }
+        ],
+        "Tags": [
+          {
+            "Key": "Name",
+            "Value": {
+              "Fn::Sub": "${AWS::StackName}-web-asg"
+            },
+            "PropagateAtLaunch": true
+          },
+          {
+            "Key": "Project",
+            "Value": "Flagship-01",
+            "PropagateAtLaunch": true
+          },
+          {
+            "Key": "Environment",
+            "Value": "Lab",
+            "PropagateAtLaunch": true
+          }
+        ]
+      }
+    },
+    "WebScaling": {
+      "Type": "AWS::AutoScaling::ScalingPolicy",
+      "Properties": {
+        "AutoScalingGroupName": {
+          "Ref": "WebAsg"
+        },
+        "PolicyType": "TargetTrackingScaling",
+        "TargetTrackingConfiguration": {
+          "PredefinedMetricSpecification": {
+            "PredefinedMetricType": "ALBRequestCountPerTarget",
+            "ResourceLabel": {
+              "Fn::Join": [
+                "/",
+                [
+                  {
+                    "Fn::GetAtt": [
+                      "PublicAlb",
+                      "LoadBalancerFullName"
+                    ]
+                  },
+                  {
+                    "Fn::GetAtt": [
+                      "WebTg",
+                      "TargetGroupFullName"
+                    ]
+                  }
+                ]
+              ]
+            }
+          },
+          "TargetValue": 30.0
+        }
+      }
+    }
+  },
+  "Outputs": {
+    "PublicUrl": {
+      "Value": {
+        "Fn::Join": [
+          "",
+          [
+            "http://",
+            {
+              "Fn::GetAtt": [
+                "PublicAlb",
+                "DNSName"
+              ]
+            }
+          ]
+        ]
+      }
+    },
+    "VpcId": {
+      "Value": {
+        "Ref": "Vpc"
+      }
+    }
+  }
+}
