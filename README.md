@@ -28,6 +28,12 @@ flowchart LR
 
 The public ALB accepts HTTP from an authorized tester IP only. The web tier uses NGINX, and the application tier uses a lightweight Python service to verify database connectivity and TLS. EC2 instances have no public IP addresses; the RDS subnets are isolated from internet routing. A single NAT Gateway provides outbound connectivity for the web and application tiers as a documented lab trade-off.
 
+### Detailed AWS Infrastructure Architecture
+
+![Detailed AWS Architecture](architecture/architecture.png)
+
+[View editable Excalidraw design](architecture/architecture.excalidraw)
+
 ## Architecture and service decisions
 
 | Area | Implementation |
